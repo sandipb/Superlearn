@@ -225,10 +225,9 @@ class ServerTests(unittest.TestCase):
 
 
 class MultiToolTests(unittest.TestCase):
-    """The portable Agent Skill (OpenAI Codex / Kilo) and its installer."""
+    """The self-contained Agent Skill and optional host adapters."""
 
-    CANONICAL = ROOT / "skills" / "superlearn" / "SKILL.md"
-    PORTABLE = ROOT / ".agents" / "skills" / "superlearn" / "SKILL.md"
+    SKILL = ROOT / "skills" / "superlearn"
 
     @staticmethod
     def frontmatter_body(path: pathlib.Path):
@@ -236,23 +235,97 @@ class MultiToolTests(unittest.TestCase):
         _, frontmatter, body = text.split("---", 2)
         return frontmatter, body
 
-    def test_portable_skill_ends_with_canonical_body_verbatim(self):
-        # One playbook, two editions: the portable file is preamble + the
-        # Claude edition's body, byte for byte. Catches drift between them.
-        _, canonical_body = self.frontmatter_body(self.CANONICAL)
-        self.assertTrue(
-            self.PORTABLE.read_text(encoding="utf-8").endswith(canonical_body),
-            "portable SKILL.md no longer embeds the canonical playbook verbatim "
-            "— regenerate it from skills/superlearn/SKILL.md",
-        )
-
-    def test_portable_skill_frontmatter_meets_agent_skills_spec(self):
-        frontmatter, body = self.frontmatter_body(self.PORTABLE)
-        self.assertIn("name: superlearn", frontmatter)  # must match its directory
-        desc = [l for l in frontmatter.splitlines() if l.startswith("description:")]
+    def test_skill_frontmatter_meets_agent_skills_spec(self):
+        frontmatter, body = self.frontmatter_body(self.SKILL / "SKILL.md")
+        self.assertIn("name: superlearn", frontmatter)
+        self.assertIn("license: MIT", frontmatter)
+        self.assertIn("compatibility:", frontmatter)
+        desc = [line for line in frontmatter.splitlines() if line.startswith("description:")]
         self.assertEqual(len(desc), 1)
         self.assertLessEqual(len(desc[0]), 1024)
-        self.assertIn("{{SUPERLEARN_ROOT}}", body)  # installer stamp point
+        self.assertNotIn("CLAUDE_PLUGIN_ROOT", body)
+        self.assertNotIn("{{SUPERLEARN_ROOT}}", body)
+
+    def test_skill_contains_every_runtime_resource(self):
+        expected = [
+            "assets/index.html",
+            "references/board-authoring.md",
+            "references/researcher.md",
+            "scripts/export_html.py",
+            "scripts/publish.py",
+            "scripts/scrape_arxiv.py",
+            "scripts/scrape_youtube.py",
+            "scripts/serve.py",
+            "scripts/validate_board.py",
+        ]
+        for relative in expected:
+            with self.subTest(relative=relative):
+                self.assertTrue((self.SKILL / relative).is_file(), relative)
+
+    def test_copied_skill_runs_without_repository(self):
+        with tempfile.TemporaryDirectory(prefix="superlearn-isolated-") as tmp:
+            source = pathlib.Path(tmp) / "source" / "superlearn"
+            install = pathlib.Path(tmp) / "installed" / "superlearn"
+            shutil.copytree(self.SKILL, source)
+            shutil.copytree(source, install)
+            shutil.rmtree(source.parent)
+
+            for path in install.rglob("*"):
+                if path.is_file() and path.suffix in {".md", ".py"}:
+                    self.assertNotIn(str(ROOT), path.read_text(encoding="utf-8"), str(path))
+
+            workspace = pathlib.Path(tmp) / "workspace"
+            board_dir = workspace / ".superlearn" / "boards"
+            board_dir.mkdir(parents=True)
+            board = board_dir / "test-board.json"
+            board.write_text(json.dumps(minimal_board()), encoding="utf-8")
+
+            validate = subprocess.run(
+                [sys.executable, str(install / "scripts" / "validate_board.py"), str(board)],
+                capture_output=True, text=True, cwd=workspace,
+            )
+            self.assertEqual(validate.returncode, 0, validate.stdout + validate.stderr)
+            export = subprocess.run(
+                [sys.executable, str(install / "scripts" / "export_html.py"), str(board)],
+                capture_output=True, text=True, cwd=workspace,
+            )
+            self.assertEqual(export.returncode, 0, export.stdout + export.stderr)
+            self.assertTrue((workspace / ".superlearn" / "exports" / "test-board.html").is_file())
+
+            with socket.socket() as sock:
+                sock.bind(("127.0.0.1", 0))
+                port = sock.getsockname()[1]
+            server = subprocess.Popen(
+                [sys.executable, str(install / "scripts" / "serve.py"),
+                 "--boards-dir", str(board_dir), "--port", str(port)],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=workspace,
+            )
+            try:
+                for _ in range(50):
+                    try:
+                        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+                        conn.request("GET", "/api/health")
+                        response = conn.getresponse()
+                        payload = response.read()
+                        conn.close()
+                        if response.status == 200:
+                            break
+                    except OSError:
+                        time.sleep(0.1)
+                else:
+                    self.fail("isolated server never came up")
+                self.assertTrue(json.loads(payload)["ok"])
+
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+                conn.request("GET", "/")
+                response = conn.getresponse()
+                app = response.read()
+                conn.close()
+                self.assertEqual(response.status, 200)
+                self.assertIn(b"Superlearn", app)
+            finally:
+                server.terminate()
+                server.wait(timeout=5)
 
     def test_kilo_command_and_agent_are_well_formed(self):
         command = (ROOT / ".kilo" / "commands" / "superlearn.md").read_text(encoding="utf-8")
@@ -266,33 +339,32 @@ class MultiToolTests(unittest.TestCase):
         for key in ("name = ", "description = ", "developer_instructions = "):
             self.assertIn(key, toml)
 
-    def test_agents_md_points_at_the_skill(self):
-        self.assertIn(".agents/skills/superlearn/SKILL.md",
+    def test_agents_md_points_at_the_canonical_skill(self):
+        self.assertIn("skills/superlearn/SKILL.md",
                       (ROOT / "AGENTS.md").read_text(encoding="utf-8"))
 
-    def test_installer_stamps_and_uninstalls(self):
+    def test_installer_copies_complete_skill_and_uninstalls(self):
         with tempfile.TemporaryDirectory(prefix="superlearn-home-") as home:
             argv = [sys.executable, str(SCRIPTS / "install.py"),
                     "--codex", "--kilocode", "--home", home]
-            r = subprocess.run(argv, capture_output=True, text=True)
-            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            result = subprocess.run(argv, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             installed = [
                 ".agents/skills/superlearn/SKILL.md",
+                ".agents/skills/superlearn/scripts/serve.py",
+                ".agents/skills/superlearn/assets/index.html",
                 ".codex/agents/superlearn-researcher.toml",
                 ".kilo/skills/superlearn/SKILL.md",
+                ".kilo/skills/superlearn/scripts/serve.py",
                 ".config/kilo/commands/superlearn.md",
                 ".config/kilo/agents/superlearn-researcher.md",
             ]
-            for rel in installed:
-                path = pathlib.Path(home) / rel
-                self.assertTrue(path.is_file(), rel)
-                self.assertNotIn("{{SUPERLEARN_ROOT}}", path.read_text(encoding="utf-8"), rel)
-            stamped = (pathlib.Path(home) / installed[0]).read_text(encoding="utf-8")
-            self.assertIn(f'export CLAUDE_PLUGIN_ROOT="{ROOT}"', stamped)
-            r = subprocess.run(argv + ["--uninstall"], capture_output=True, text=True)
-            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-            for rel in installed:
-                self.assertFalse((pathlib.Path(home) / rel).exists(), rel)
+            for relative in installed:
+                self.assertTrue((pathlib.Path(home) / relative).is_file(), relative)
+            result = subprocess.run(argv + ["--uninstall"], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            for relative in installed:
+                self.assertFalse((pathlib.Path(home) / relative).exists(), relative)
 
 
 class AppTests(unittest.TestCase):

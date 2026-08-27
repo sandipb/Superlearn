@@ -7,24 +7,23 @@ agent that reads `SKILL.md`.
 
 ## If the user asks to learn, study, or research a topic
 
-Follow the pipeline in `.agents/skills/superlearn/SKILL.md` — research first,
-plan, iterate until saturated, author and validate the board, serve, keep
-iterating. Do not improvise a different flow, and never author a board before
-research is saturated. (`skills/superlearn/SKILL.md` is the same playbook in
-its Claude Code plugin edition.)
+Follow the pipeline in `skills/superlearn/SKILL.md` — research first, plan,
+iterate until saturated, author and validate the board, serve, keep iterating.
+Do not improvise a different flow, and never author a board before research is
+saturated.
 
 ## Working on this repo
 
-- Zero dependencies by design: every script in `scripts/` is Python 3.9+
-  standard library, and the app is one file (`app/index.html`) with no build
-  step. Keep it that way.
+- Zero dependencies by design: every script in `skills/superlearn/scripts/`
+  is Python 3.9+ standard library, and the app is one file
+  (`skills/superlearn/assets/index.html`) with no build step. Keep it that way.
+- `skills/superlearn/` is the canonical, self-contained installable artifact.
+  Root-level `scripts/` and `app/` paths are compatibility links for existing
+  users; runtime code and assets belong inside the skill.
 - Run the tests with `python3 -m unittest discover -s tests -v`.
-- The board contract lives in `scripts/validate_board.py`; if you change it,
-  update the schema documentation in `skills/superlearn/SKILL.md` (and vice
-  versa) so they never disagree.
-- `.agents/skills/superlearn/SKILL.md` must end with the body of
-  `skills/superlearn/SKILL.md` verbatim — a unit test enforces this. Edit the
-  Claude edition first, then regenerate or mirror the portable copy.
+- The board contract lives in `skills/superlearn/scripts/validate_board.py`;
+  if you change it, update `skills/superlearn/references/board-authoring.md`
+  (and vice versa) so they never disagree.
 - The scrapers must stay polite: identify honestly, tiny request volume, no
   login walls, no paywall or CAPTCHA circumvention — see "The researched data
   isn't ours" in the README.
