@@ -54,18 +54,27 @@ cd your-project
 claude --plugin-dir /path/to/superlearn
 ```
 
-**OpenAI Codex or Kilo:** clone the repo and run the installer once —
+**Install as a standard Agent Skill:**
+
+```bash
+npx skills add raiyanyahya/superlearn
+```
+
+The installed `skills/superlearn/` directory is self-contained: its Python
+scripts, app, and references travel with `SKILL.md`. It remains usable if the
+source clone is moved or deleted. Invoke it with `$superlearn <topic>` in
+Codex, `/superlearn <topic>` where slash commands are supported, or ask to
+learn something and let the agent select the skill.
+
+A clone also includes optional Codex and Kilo subagent/command adapters. Install
+those with the legacy helper when wanted:
 
 ```bash
 git clone https://github.com/raiyanyahya/superlearn
 python3 superlearn/scripts/install.py --codex      # and/or --kilocode
 ```
 
-It copies the same playbook, packaged as a standard Agent Skill, into each
-tool's global config (stamping the clone's path, so re-run it if you move the
-clone). Then invoke it from any project: `$superlearn <topic>` in Codex,
-`/superlearn <topic>` in Kilo — or just ask to learn something and the skill
-triggers itself. Two setup notes:
+Two setup notes:
 
 - **Codex** sandboxes network access by default, and Superlearn needs it (the
   YouTube/arXiv scrapers, and your browser reaching the local app). Add to
@@ -80,9 +89,9 @@ triggers itself. Two setup notes:
   enable it under **Settings → Web Tools** (or `"web_search": true` in
   `kilo.jsonc`).
 
-Running the agent *inside* the clone needs no install at all — both tools
-auto-discover the skill from `.agents/skills/` (and Kilo picks up the
-`/superlearn` command from `.kilo/commands/`).
+Claude Code discovers the skill through the plugin. Other hosts can install
+the canonical `skills/superlearn/` directory with their standard Agent Skill
+installer; the host-specific files remain optional adapters.
 
 **Then just ask:**
 
@@ -311,21 +320,20 @@ python3 scripts/serve.py --boards-dir examples --port 4321
 
 Boards are plain JSON: `title`, `emoji`, `topic`, `mode`, `theme` (preset + optional accent), `layout`, `sources`, and an array of typed blocks — each optionally tagged with a `section` that becomes its frame on the whiteboard. Blocks carry your `annotation` and `highlights`; the board carries your dragged `canvas` arrangement — `summary`, `roadmap`, `concept`, `note`, `diagram` (Mermaid), `chart`, `image`, `code`, `video`, `resource`, `flashcards`, `glossary`. Markdown fields render TeX. 
 
-The full schema and the rules Claude follows live in [`skills/superlearn/SKILL.md`](skills/superlearn/SKILL.md). Validate any board with `python3 scripts/validate_board.py <board.json>`.
+The pipeline lives in [`skills/superlearn/SKILL.md`](skills/superlearn/SKILL.md), with the board contract in [`skills/superlearn/references/board-authoring.md`](skills/superlearn/references/board-authoring.md). Validate any board with `python3 scripts/validate_board.py <board.json>`.
 
 ## Repository layout
 
 ```
 .claude-plugin/    plugin + marketplace manifests (Claude Code)
 commands/          the /superlearn slash command (Claude Code)
-skills/superlearn/ the research → design → author → serve → iterate playbook
-agents/            parallel subtopic researcher (Claude Code)
-.agents/skills/    the same playbook as a portable Agent Skill (Codex + Kilo)
-.codex/agents/     the researcher as a Codex sub-agent role
-.kilo/             the /superlearn command + researcher subagent for Kilo
+skills/superlearn/ canonical self-contained skill: playbook, scripts, references, app asset
+agents/            optional parallel subtopic researcher (Claude Code)
+.codex/agents/     optional researcher adapter for Codex
+.kilo/             optional slash command + researcher adapter for Kilo
 AGENTS.md          repo instructions for agents that read the AGENTS.md standard
-scripts/           scrapers, validator, exporter, server, publisher, installer
-app/               the Superlearn web app (single file, zero build step)
+scripts/           compatibility links to skill scripts + optional adapter installer
+app/               compatibility link to the skill's single-file web app
 examples/          ready-to-serve example boards
 tests/             stdlib-only test suite (python3 -m unittest discover -s tests)
 ```

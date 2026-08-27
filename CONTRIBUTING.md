@@ -5,11 +5,13 @@ dependency-free — most contributions are a single-file change.
 
 ## The two rules that shape everything
 
-1. **Python is standard library only.** Every script in `scripts/` must run on
-   a stock Python 3.9+ with nothing to `pip install`. If a change needs a
-   third-party package, it needs a different design.
-2. **The app has no build step.** `app/index.html` is one file — HTML, CSS,
-   and vanilla JS — served as-is. No bundler, no framework, no npm install.
+1. **Python is standard library only.** Every script in
+   `skills/superlearn/scripts/` must run on stock Python 3.9+ with nothing to
+   `pip install`. If a change needs a third-party package, it needs a different
+   design.
+2. **The app has no build step.** `skills/superlearn/assets/index.html` is one
+   file — HTML, CSS, and vanilla JS — served as-is. No bundler, no framework,
+   no npm install.
    External libraries (Mermaid, KaTeX, highlight.js, Pyodide) load lazily from
    a CDN and must degrade gracefully when they can't load.
 
@@ -44,8 +46,9 @@ the app's JavaScript. CI runs exactly this on every push and pull request.
 ## Making changes
 
 - **Board schema changes** touch four places, always together:
-  `scripts/validate_board.py` (enforce it), `skills/superlearn/SKILL.md`
-  (teach Claude to author it), `app/index.html` (render it), and the README's
+  `skills/superlearn/scripts/validate_board.py` (enforce it),
+  `skills/superlearn/references/board-authoring.md` (teach agents to author it),
+  `skills/superlearn/assets/index.html` (render it), and the README's
   board-format section. A schema field only in some of those is a bug.
 - **User-owned data is sacred.** `annotation`, `highlights`, and the board's
   `canvas` arrangement are written by the reader, never by the model. Any new

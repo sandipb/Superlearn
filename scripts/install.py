@@ -1,14 +1,11 @@
 #!/usr/bin/env python3
-"""Install Superlearn into OpenAI Codex and/or Kilo (formerly Kilo Code).
+"""Install Superlearn's portable skill and optional host adapters.
 
-Claude Code needs no installer — use the plugin marketplace or
-`claude --plugin-dir /path/to/superlearn`. For the other tools this script
-copies the portable Agent Skill (and the researcher sub-agent + slash
-command) into their global config directories, stamping this clone's
-absolute path into the files so the bundled scripts are always found.
+Standard Agent Skill installers such as `npx skills add` need no helper: they
+copy `skills/superlearn/` directly. This legacy installer also installs the
+optional Codex and Kilo subagent/command adapters.
 
-Stdlib only. Re-run after moving the clone. `--uninstall` removes
-everything it installed.
+Stdlib only. `--uninstall` removes everything installed by this script.
 
   python3 scripts/install.py --codex
   python3 scripts/install.py --kilocode
@@ -20,47 +17,64 @@ from __future__ import annotations
 import argparse
 import os
 import pathlib
+import shutil
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-PLACEHOLDER = "{{SUPERLEARN_ROOT}}"
 
-SKILL_SRC = ROOT / ".agents" / "skills" / "superlearn" / "SKILL.md"
+SKILL_SRC = ROOT / "skills" / "superlearn"
 CODEX_AGENT_SRC = ROOT / ".codex" / "agents" / "superlearn-researcher.toml"
 KILO_COMMAND_SRC = ROOT / ".kilo" / "commands" / "superlearn.md"
 KILO_AGENT_SRC = ROOT / ".kilo" / "agents" / "superlearn-researcher.md"
 
 
 def plan(home: pathlib.Path, config: pathlib.Path, codex: bool, kilocode: bool):
-    """(source, destination) pairs for the requested tools."""
+    """Return source/destination pairs for the requested hosts."""
     pairs = []
     if codex:
-        # Codex discovers user skills in ~/.agents/skills/ and personal
-        # sub-agent roles in ~/.codex/agents/.
-        pairs.append((SKILL_SRC, home / ".agents" / "skills" / "superlearn" / "SKILL.md"))
+        pairs.append((SKILL_SRC, home / ".agents" / "skills" / "superlearn"))
         pairs.append((CODEX_AGENT_SRC, home / ".codex" / "agents" / "superlearn-researcher.toml"))
     if kilocode:
-        # Kilo discovers global skills in ~/.kilo/skills/ and global
-        # commands/agents under its config dir (~/.config/kilo by default).
-        pairs.append((SKILL_SRC, home / ".kilo" / "skills" / "superlearn" / "SKILL.md"))
+        pairs.append((SKILL_SRC, home / ".kilo" / "skills" / "superlearn"))
         pairs.append((KILO_COMMAND_SRC, config / "kilo" / "commands" / "superlearn.md"))
         pairs.append((KILO_AGENT_SRC, config / "kilo" / "agents" / "superlearn-researcher.md"))
     return pairs
 
 
+def install_path(src: pathlib.Path, dest: pathlib.Path) -> None:
+    """Copy one adapter file or the complete, relocatable skill directory."""
+    remove_path(dest)
+    if src.is_dir():
+        shutil.copytree(src, dest)
+    else:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dest)
+
+
+def remove_path(path: pathlib.Path) -> None:
+    if path.is_dir() and not path.is_symlink():
+        shutil.rmtree(path)
+    else:
+        path.unlink(missing_ok=True)
+
+
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--codex", action="store_true", help="install for OpenAI Codex")
-    ap.add_argument("--kilocode", "--kilo", action="store_true", dest="kilocode",
-                    help="install for Kilo (formerly Kilo Code)")
-    ap.add_argument("--home", type=pathlib.Path, default=None,
-                    help="install under this directory instead of $HOME (mainly for tests)")
-    ap.add_argument("--dry-run", action="store_true", help="print what would be written, write nothing")
-    ap.add_argument("--uninstall", action="store_true", help="remove previously installed files")
-    args = ap.parse_args(argv)
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--codex", action="store_true", help="install for OpenAI Codex")
+    parser.add_argument(
+        "--kilocode", "--kilo", action="store_true", dest="kilocode",
+        help="install for Kilo (formerly Kilo Code)",
+    )
+    parser.add_argument(
+        "--home", type=pathlib.Path, default=None,
+        help="install under this directory instead of $HOME (mainly for tests)",
+    )
+    parser.add_argument("--dry-run", action="store_true", help="print actions, write nothing")
+    parser.add_argument("--uninstall", action="store_true", help="remove installed files")
+    args = parser.parse_args(argv)
 
     if not (args.codex or args.kilocode):
-        ap.error("pick at least one of --codex / --kilocode")
+        parser.error("pick at least one of --codex / --kilocode")
 
     home = (args.home or pathlib.Path.home()).resolve()
     if args.home is None and os.environ.get("XDG_CONFIG_HOME"):
@@ -71,30 +85,22 @@ def main(argv=None) -> int:
     for src, dest in plan(home, config, args.codex, args.kilocode):
         if args.uninstall:
             print(("would remove " if args.dry_run else "removed ") + str(dest))
-            if not args.dry_run and dest.exists():
-                dest.unlink()
-                if dest.parent.name == "superlearn" and not any(dest.parent.iterdir()):
-                    dest.parent.rmdir()
+            if not args.dry_run:
+                remove_path(dest)
             continue
-        content = src.read_text(encoding="utf-8").replace(PLACEHOLDER, str(ROOT))
-        print(("would write " if args.dry_run else "wrote ") + str(dest))
+
+        print(("would copy " if args.dry_run else "copied ") + str(dest))
         if not args.dry_run:
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_text(content, encoding="utf-8")
+            install_path(src, dest)
 
     if not args.uninstall and not args.dry_run:
         print()
         if args.codex:
-            print("Codex: invoke with `$superlearn <topic>` (or just ask to learn something).")
-            print("  The scrapers and the localhost app need real network access:")
-            print("    # ~/.codex/config.toml")
-            print("    [sandbox_workspace_write]")
-            print("    network_access = true")
+            print("Codex: invoke with `$superlearn <topic>` (or ask to learn something).")
+            print("  Allow network access for research, source discovery, and localhost serving.")
         if args.kilocode:
             print("Kilo: invoke with `/superlearn <topic>` in the CLI or VS Code.")
-            print("  Using a non-Kilo model provider? Enable Web Search in Settings -> Web Tools")
-            print('  (or set "web_search": true in kilo.jsonc) so websearch works.')
-        print("Moved the clone? Re-run this installer to restamp the paths.")
+            print("  Enable Web Search when the selected provider does not supply it.")
     return 0
 
 
